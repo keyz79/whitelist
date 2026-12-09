@@ -1,0 +1,23 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="rolewhitelist"
+version="1.0.0"
+displayName="Role Whitelist"
+description='''Whitelists players who link their Minecraft account in Discord and hold a chosen role. Server-side only.'''
+
+[[dependencies.rolewhitelist]]
+modId="neoforge"
+type="required"
+versionRange="[21.1,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.rolewhitelist]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"

@@ -1,0 +1,37 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.78'
+}
+
+version = '1.0.0'
+group = 'dev.rolewhitelist'
+
+base {
+    archivesName = 'rolewhitelist'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+neoForge {
+    // Matches the NeoForge version in your server log.
+    version = '21.1.265'
+
+    runs {
+        server {
+            server()
+            programArguments.add('--nogui')
+        }
+    }
+
+    mods {
+        rolewhitelist {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
