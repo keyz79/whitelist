@@ -123,9 +123,7 @@ final class WhitelistService implements DiscordBot.Handler {
 
     private void addToWhitelist(GameProfile profile) {
         UserWhiteList whitelist = server.getPlayerList().getWhiteList();
-        if (!whitelist.isWhiteList(profile)) {
-            whitelist.add(new UserWhiteListEntry(profile));
-        }
+                whitelist.add(new UserWhiteListEntry(profile));
     }
 
     private void removeFromWhitelist(UUID uuid, String name, String kickMessage) {
