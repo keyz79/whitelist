@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class DiscordBot {
     interface Handler {
-        String link(String discordId, String username);
+        String link(String discordId, String code);
 
         String unlink(String discordId);
 
@@ -144,18 +144,18 @@ final class DiscordBot {
     }
 
     private void registerCommands() throws IOException, InterruptedException {
-        JsonObject usernameOption = new JsonObject();
-        usernameOption.addProperty("type", 3);
-        usernameOption.addProperty("name", "username");
-        usernameOption.addProperty("description", "Your Minecraft username");
-        usernameOption.addProperty("required", true);
+        JsonObject codeOption = new JsonObject();
+        codeOption.addProperty("type", 3);
+        codeOption.addProperty("name", "code");
+        codeOption.addProperty("description", "The code you were shown when you tried to join the server");
+        codeOption.addProperty("required", true);
         JsonArray options = new JsonArray();
-        options.add(usernameOption);
+        options.add(codeOption);
 
         JsonObject link = new JsonObject();
         link.addProperty("name", "link");
         link.addProperty("type", 1);
-        link.addProperty("description", "Link your Minecraft account and get whitelisted");
+        link.addProperty("description", "Link your Minecraft account using the code from the server");
         link.add("options", options);
 
         JsonObject unlink = new JsonObject();
@@ -389,10 +389,10 @@ final class DiscordBot {
                     if (!hasRole) {
                         reply = "You need the required role to be whitelisted.";
                     } else {
-                        String username = optionValue(data, "username");
-                        reply = username == null
-                                ? "Please give your Minecraft username."
-                                : handler.link(userId, username.trim());
+                        String code = optionValue(data, "code");
+                        reply = code == null
+                                ? "Please enter your link code."
+                                : handler.link(userId, code.trim());
                     }
                 } else if (command.equals("unlink")) {
                     reply = handler.unlink(userId);

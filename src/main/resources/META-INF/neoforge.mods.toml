@@ -6,7 +6,10 @@ license="MIT"
 modId="rolewhitelist"
 version="1.0.0"
 displayName="Role Whitelist"
-description='''Whitelists players who link their Minecraft account in Discord and hold a chosen role. Server-side only.'''
+description='''Whitelists players who prove their Minecraft account with a code and hold a chosen Discord role. Server-side only.'''
+
+[[mixins]]
+config="rolewhitelist.mixins.json"
 
 [[dependencies.rolewhitelist]]
 modId="neoforge"

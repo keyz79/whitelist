@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "dev.rolewhitelist.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PlayerListMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

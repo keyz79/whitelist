@@ -1,8 +1,7 @@
 package dev.rolewhitelist;
 
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -10,56 +9,94 @@ import net.minecraft.server.players.UserWhiteList;
 import net.minecraft.server.players.UserWhiteListEntry;
 import org.slf4j.Logger;
 
-import java.io.IOException;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
+import java.security.SecureRandom;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
-/** Does the actual whitelisting. Called from Discord threads; touches the server only on the server thread. */
+/**
+ * Hands out link codes to players who try to join, and whitelists them when the code is used in Discord.
+ * Called from Discord threads; touches the server only on the server thread.
+ */
 final class WhitelistService implements DiscordBot.Handler {
     private static final Logger LOGGER = RoleWhitelist.LOGGER;
-    private static final Pattern USERNAME = Pattern.compile("^[A-Za-z0-9_]{3,16}$");
-    private static final HttpClient HTTP = HttpClient.newHttpClient();
+    private static final String ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private record Pending(UUID uuid, String name, long expiresAt) {}
 
     private final MinecraftServer server;
     private final LinkStore store;
+    private final Map<String, Pending> pending = new HashMap<>();
 
     WhitelistService(MinecraftServer server, LinkStore store) {
         this.server = server;
         this.store = store;
     }
 
+    // ---- login side (server thread) ----
+
+    Component loginMessage(GameProfile profile) {
+        String code = codeFor(profile);
+        int minutes = Config.CODE_MINUTES.get();
+        return Component.literal("You are not whitelisted yet.\n\nYour link code: ")
+                .append(Component.literal(code).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
+                .append(Component.literal("\n\nIn the Discord server, type /link and enter this code.\n"
+                        + "The code expires in " + minutes + " minutes."));
+    }
+
+    private synchronized String codeFor(GameProfile profile) {
+        long now = System.currentTimeMillis();
+        pending.values().removeIf(p -> p.expiresAt() < now);
+
+        for (Map.Entry<String, Pending> e : pending.entrySet()) {
+            if (e.getValue().uuid().equals(profile.getId())) {
+                return e.getKey(); // same player trying again: show the same code
+            }
+        }
+
+        String code;
+        do {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                sb.append(ALPHABET.charAt(RANDOM.nextInt(ALPHABET.length())));
+            }
+            code = sb.toString();
+        } while (pending.containsKey(code));
+
+        long expires = now + Config.CODE_MINUTES.get() * 60_000L;
+        pending.put(code, new Pending(profile.getId(), profile.getName(), expires));
+        return code;
+    }
+
+    // ---- Discord side ----
+
     @Override
-    public String link(String discordId, String username) {
-        if (!USERNAME.matcher(username).matches()) {
-            return "That doesn't look like a valid Minecraft username (3-16 letters, numbers or underscores).";
-        }
+    public String link(String discordId, String rawCode) {
+        String code = rawCode.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
 
-        GameProfile profile;
-        try {
-            profile = lookup(username);
-        } catch (Exception e) {
-            LOGGER.warn("[RoleWhitelist] Username lookup failed: {}", e.toString());
-            return "I couldn't reach Mojang to look that name up. Try again in a minute.";
+        Pending found;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            pending.values().removeIf(p -> p.expiresAt() < now);
+            found = pending.get(code);
         }
-        if (profile == null) {
-            return "No Minecraft account named **" + username + "** exists.";
+        if (found == null) {
+            return "That code isn't valid or has expired. Try joining the server again to get a new one.";
         }
+        final Pending request = found;
 
-        String uuid = profile.getId().toString();
+        String uuid = request.uuid().toString();
         var owner = store.findByUuid(uuid);
         if (owner != null && !owner.getKey().equals(discordId)) {
             return "That Minecraft account is already linked to another Discord user.";
         }
 
+        GameProfile profile = new GameProfile(request.uuid(), request.name());
         LinkStore.Link previous = store.get(discordId);
         try {
             onServer(() -> {
@@ -74,9 +111,12 @@ final class WhitelistService implements DiscordBot.Handler {
             return "The server couldn't update the whitelist right now. Try again shortly.";
         }
 
-        store.put(discordId, new LinkStore.Link(uuid, profile.getName()));
-        LOGGER.info("[RoleWhitelist] Linked Discord user {} to {} ({})", discordId, profile.getName(), uuid);
-        return "Done! **" + profile.getName() + "** is now whitelisted.";
+        store.put(discordId, new LinkStore.Link(uuid, request.name()));
+        synchronized (this) {
+            pending.remove(code);
+        }
+        LOGGER.info("[RoleWhitelist] Linked Discord user {} to {} ({})", discordId, request.name(), uuid);
+        return "Done! **" + request.name() + "** is now whitelisted. You can join the server now.";
     }
 
     @Override
@@ -123,7 +163,7 @@ final class WhitelistService implements DiscordBot.Handler {
 
     private void addToWhitelist(GameProfile profile) {
         UserWhiteList whitelist = server.getPlayerList().getWhiteList();
-                whitelist.add(new UserWhiteListEntry(profile));
+        whitelist.add(new UserWhiteListEntry(profile));
     }
 
     private void removeFromWhitelist(UUID uuid, String name, String kickMessage) {
@@ -134,34 +174,5 @@ final class WhitelistService implements DiscordBot.Handler {
                 player.connection.disconnect(Component.literal(kickMessage));
             }
         }
-    }
-
-    private GameProfile lookup(String username) throws IOException, InterruptedException {
-        if (!server.usesAuthentication()) {
-            // Offline-mode server: vanilla derives the UUID from the name.
-            UUID id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + username).getBytes(StandardCharsets.UTF_8));
-            return new GameProfile(id, username);
-        }
-
-        HttpRequest request = HttpRequest
-                .newBuilder(URI.create("https://api.mojang.com/users/profiles/minecraft/" + username))
-                .timeout(Duration.ofSeconds(8))
-                .GET()
-                .build();
-        HttpResponse<String> response = HTTP.send(request, HttpResponse.BodyHandlers.ofString());
-        int status = response.statusCode();
-        if (status == 404 || status == 204) {
-            return null;
-        }
-        if (status != 200) {
-            throw new IOException("Mojang API returned HTTP " + status);
-        }
-
-        JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
-        String rawId = json.get("id").getAsString();
-        String name = json.get("name").getAsString();
-        UUID id = UUID.fromString(rawId.replaceFirst(
-                "(\\p{XDigit}{8})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}+)", "$1-$2-$3-$4-$5"));
-        return new GameProfile(id, name);
     }
 }

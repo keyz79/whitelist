@@ -21,6 +21,10 @@ public final class Config {
             .comment("How often (in minutes) to check that linked members still have the role.")
             .defineInRange("syncIntervalMinutes", 10, 1, 1440);
 
+    public static final ModConfigSpec.IntValue CODE_MINUTES = B
+            .comment("How long (in minutes) a link code stays valid.")
+            .defineInRange("codeExpiryMinutes", 10, 1, 60);
+
     public static final ModConfigSpec.BooleanValue KICK_ON_REMOVAL = B
             .comment("Kick a player who is online when they lose whitelist access.")
             .define("kickOnRemoval", true);
